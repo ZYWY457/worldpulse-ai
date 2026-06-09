@@ -1,3 +1,4 @@
+import "maplibre-gl/dist/maplibre-gl.css";
 import "./style.css";
 
 export type EventItem = {
@@ -173,7 +174,6 @@ if (!appEl) throw new Error("App container not found");
 
 type Language = "zh" | "en";
 type IndustryMode = "overview" | "trade" | "finance" | "tech" | "supply_chain" | "geopolitics" | "content";
-type CurrentView = "explore" | "radar";
 type I18nKey =
   | "subtitle"
   | "collect"
@@ -763,7 +763,6 @@ let briefSortKey: "risk_score" | "last_seen" | "source_count" | "event_count" = 
 let currentIndustry: IndustryMode = (localStorage.getItem("worldpulse-industry") as IndustryMode | null) || "overview";
 let activeProfile: UserProfile | null = loadUserProfile();
 let currentLlm: LlmChoice = (localStorage.getItem("worldpulse-llm") as LlmChoice | null) || "auto";
-let currentView: CurrentView = (localStorage.getItem("worldpulse-view") as CurrentView | null) || "explore";
 let llmChecking = false;
 
 const INDUSTRIES: Record<IndustryMode, { name: string; description: string; keywords: string[] }> = {
@@ -777,28 +776,35 @@ const INDUSTRIES: Record<IndustryMode, { name: string; description: string; keyw
 };
 
 async function initMap(): Promise<void> {
-  await import("maplibre-gl/dist/maplibre-gl.css");
   const mod = await import("maplibre-gl");
   maplibre = mod.default;
-  map = new maplibre.Map({
-    container: "map",
-    style: {
-      version: 8,
-      sources: {
-        osm: {
-          type: "raster",
-          tiles: ["https://a.tile.openstreetmap.org/{z}/{x}/{y}.png", "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png"],
-          tileSize: 256,
-          attribution: "&copy; OpenStreetMap contributors",
+  await new Promise<void>((resolve, reject) => {
+    map = new maplibre.Map({
+      container: "map",
+      style: {
+        version: 8,
+        sources: {
+          osm: {
+            type: "raster",
+            tiles: ["https://a.tile.openstreetmap.org/{z}/{x}/{y}.png", "https://b.tile.openstreetmap.org/{z}/{x}/{y}.png"],
+            tileSize: 256,
+            attribution: "&copy; OpenStreetMap contributors",
+          },
         },
+        layers: [{ id: "osm", type: "raster", source: "osm" }],
       },
-      layers: [{ id: "osm", type: "raster", source: "osm" }],
-    },
-    center: [0, 20],
-    zoom: 1.6,
+      center: [0, 20],
+      zoom: 1.6,
+      interactive: true,
+    });
+    map.once("load", () => {
+      map.addControl(new maplibre.NavigationControl(), "top-right");
+      map.resize();
+      mapReady = true;
+      resolve();
+    });
+    map.once("error", (event: { error?: Error }) => reject(event.error || new Error("Map failed to load")));
   });
-  map.addControl(new maplibre.NavigationControl(), "top-right");
-  mapReady = true;
 }
 
 function riskColor(risk: EventItem["risk_level"]): string {
@@ -955,14 +961,13 @@ function suggestedActionText(event: EventItem): string {
 
 function displayTitle(event: EventItem): string {
   if (currentLanguage === "zh" && event.title_zh) return event.title_zh;
-  if (event.ai_summary) return event.ai_summary;
+  if (event.title) return currentLanguage === "zh" ? localizeHeadline(event.title) : event.title;
   if (currentLanguage === "zh" && event.summary && /[\u4e00-\u9fa5]/.test(event.summary)) return event.summary;
   if (currentLanguage === "zh") return zhSignalTitle(event);
-  return localizeHeadline(event.title);
+  return event.ai_summary || event.summary || event.raw_summary || t("noSummary");
 }
 
 function displayOriginalTitle(event: EventItem): string {
-  if (currentLanguage === "zh" && event.title_zh) return event.title_zh;
   if (!event.title) return "";
   return currentLanguage === "zh" ? localizeHeadline(event.title) : event.title;
 }
@@ -1047,6 +1052,31 @@ function localizeHeadline(title: string): string {
     [/\bafter suspected\b/gi, "疑似事件后"],
     [/\bnorovirus death\b/gi, "诺如病毒死亡事件"],
     [/\bEurope live\b/gi, "欧洲实时动态"],
+    [/\bDemo:\s*/gi, ""],
+    [/\bU\.S\./gi, "美国"],
+    [/\bUS\b/g, "美国"],
+    [/\bUnited States\b/gi, "美国"],
+    [/\bEgypt\b/gi, "埃及"],
+    [/\bSuez\b/gi, "苏伊士"],
+    [/\bRed Sea\b/gi, "红海"],
+    [/\bAsia-Europe\b/gi, "亚欧"],
+    [/\bNorthern Europe\b/gi, "北欧"],
+    [/\bcustoms\b/gi, "海关"],
+    [/\bteam\b/gi, "团队"],
+    [/\breviews?\b/gi, "审查"],
+    [/\btariff classification\b/gi, "关税归类"],
+    [/\blow-value imports?\b/gi, "低价值进口商品"],
+    [/\brerouting\b/gi, "改道"],
+    [/\bshipping schedules?\b/gi, "航运时刻表"],
+    [/\bkeeps?\b/gi, "持续"],
+    [/\bunstable\b/gi, "不稳定"],
+    [/\bPort labor talks?\b/gi, "港口劳资谈判"],
+    [/\braise risk of\b/gi, "增加风险"],
+    [/\bcontainer delays?\b/gi, "集装箱延误"],
+    [/\bfinance\b/gi, "金融"],
+    [/\btechnology\b/gi, "科技"],
+    [/\bsupply chain\b/gi, "供应链"],
+    [/\bworld\b/gi, "国际"],
   ];
   for (const [pattern, replacement] of replacements) {
     text = text.replace(pattern, replacement);

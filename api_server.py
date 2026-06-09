@@ -268,15 +268,39 @@ ZH_HEADLINE_REPLACEMENTS: list[tuple[re.Pattern[str], str]] = [
     (re.compile(r"\bBritain\b", re.IGNORECASE), "英国"),
     (re.compile(r"\bUkraine\b", re.IGNORECASE), "乌克兰"),
     (re.compile(r"\bRussia\b", re.IGNORECASE), "俄罗斯"),
+    (re.compile(r"\bU\.S\.", re.IGNORECASE), "美国"),
+    (re.compile(r"\bUS\b"), "美国"),
+    (re.compile(r"\bUnited States\b", re.IGNORECASE), "美国"),
+    (re.compile(r"\bEgypt\b", re.IGNORECASE), "埃及"),
+    (re.compile(r"\bSuez\b", re.IGNORECASE), "苏伊士"),
+    (re.compile(r"\bRed Sea\b", re.IGNORECASE), "红海"),
+    (re.compile(r"\bAsia-Europe\b", re.IGNORECASE), "亚欧"),
+    (re.compile(r"\bNorthern Europe\b", re.IGNORECASE), "北欧"),
+    (re.compile(r"\bDemo:\s*", re.IGNORECASE), ""),
+    (re.compile(r"\btariff classification\b", re.IGNORECASE), "关税归类"),
+    (re.compile(r"\bshipping schedules?\b", re.IGNORECASE), "航运时刻表"),
+    (re.compile(r"\bPort labor talks?\b", re.IGNORECASE), "港口劳资谈判"),
+    (re.compile(r"\blow-value imports?\b", re.IGNORECASE), "低价值进口商品"),
+    (re.compile(r"\braise risk of\b", re.IGNORECASE), "增加风险"),
+    (re.compile(r"\bcontainer delays?\b", re.IGNORECASE), "集装箱延误"),
     (re.compile(r"\btariff\b", re.IGNORECASE), "关税"),
     (re.compile(r"\btrade\b", re.IGNORECASE), "贸易"),
     (re.compile(r"\bshipping\b", re.IGNORECASE), "航运"),
+    (re.compile(r"\brerouting\b", re.IGNORECASE), "改道"),
     (re.compile(r"\bport\b", re.IGNORECASE), "港口"),
+    (re.compile(r"\bcustoms\b", re.IGNORECASE), "海关"),
+    (re.compile(r"\breviews?\b", re.IGNORECASE), "审查"),
+    (re.compile(r"\bkeeps?\b", re.IGNORECASE), "持续"),
+    (re.compile(r"\bunstable\b", re.IGNORECASE), "不稳定"),
     (re.compile(r"\bcybersecurity\b", re.IGNORECASE), "网络安全"),
     (re.compile(r"\bchip\b", re.IGNORECASE), "芯片"),
     (re.compile(r"\bsemiconductor\b", re.IGNORECASE), "半导体"),
     (re.compile(r"\boil\b", re.IGNORECASE), "油价"),
     (re.compile(r"\bgas\b", re.IGNORECASE), "天然气"),
+    (re.compile(r"\bfinance\b", re.IGNORECASE), "金融"),
+    (re.compile(r"\btechnology\b", re.IGNORECASE), "科技"),
+    (re.compile(r"\bsupply chain\b", re.IGNORECASE), "供应链"),
+    (re.compile(r"\bworld\b", re.IGNORECASE), "国际"),
 ]
 
 
@@ -675,17 +699,36 @@ def apply_industry_filter(df: pd.DataFrame, industry: str) -> pd.DataFrame:
     return df[df.apply(lambda row: row_matches_industry(row, industry), axis=1)]
 
 
-def build_industry_brief(df: pd.DataFrame, clusters: list[dict[str, Any]], industry: str, profile: dict[str, Any] | None = None) -> str:
+def build_industry_brief(
+    df: pd.DataFrame,
+    clusters: list[dict[str, Any]],
+    industry: str,
+    profile: dict[str, Any] | None = None,
+    lang: str = "zh",
+) -> str:
     config = get_industry(industry)
     total = int(len(df))
     high = int(len(df[df["risk_level"].isin(["high", "critical"])])) if "risk_level" in df.columns else 0
     countries = sorted_unique_values(df, "country")[:5]
     category_counts = df["category"].fillna("other").value_counts().head(5) if "category" in df.columns else []
     category_names = [category_label(str(name)) for name in getattr(category_counts, "index", [])]
-    top_cluster_titles = [str(item.get("title") or "") for item in clusters[:3] if item.get("title")]
+    top_cluster_titles = [
+        str(item.get("title_zh") or item.get("title") or "")
+        for item in clusters[:3]
+        if item.get("title_zh") or item.get("title")
+    ]
+    if lang == "zh":
+        top_cluster_titles = [localize_headline_zh(title) for title in top_cluster_titles]
     focus = "、".join(top_cluster_titles) if top_cluster_titles else "暂无"
     risk_focus = str(config.get("risk_focus") or "暂无")
-    opportunity = "、".join(str(item.get("opportunity_signal") or item.get("content_angle") or "").strip() for item in clusters[:3] if item.get("opportunity_signal") or item.get("content_angle")) or "关注高热度事件的二次影响和选题价值"
+    opportunities = [
+        str(item.get("opportunity_signal") or item.get("content_angle") or "").strip()
+        for item in clusters[:3]
+        if item.get("opportunity_signal") or item.get("content_angle")
+    ]
+    if lang == "zh":
+        opportunities = [localize_headline_zh(item) for item in opportunities]
+    opportunity = "、".join(opportunities) or "关注高热度事件的二次影响和选题价值"
 
     lines = [
         f"{BRIEF_TITLES.get(industry, BRIEF_TITLES['overview'])}：",
@@ -704,10 +747,15 @@ def build_industry_brief(df: pd.DataFrame, clusters: list[dict[str, Any]], indus
         lines.insert(1, f"- 当前画像：{profile_name}")
         lines.insert(2, f"- 与你相关：{len(relevant)} 条")
         if top_relevant:
-            lines.append("- 优先处理：" + "；".join(
-                f"{item.get('title') or item.get('summary') or '未命名事件'}（相关度 {item.get('relevance_score')}）"
-                for item in top_relevant
-            ))
+            priority_items = []
+            for item in top_relevant:
+                title = str(item.get("title_zh") or item.get("title") or item.get("summary") or "未命名事件")
+                if lang == "zh":
+                    title = localize_headline_zh(title)
+                else:
+                    title = str(item.get("title") or item.get("summary") or "Untitled event")
+                priority_items.append(f"{title}（相关度 {item.get('relevance_score')}）")
+            lines.append("- 优先处理：" + "；".join(priority_items))
     return "\n".join(lines)
 
 
@@ -1067,7 +1115,7 @@ def get_brief(
     cluster_records = sort_records_by_relevance(cluster_records, user_profile)
     event_records = df_to_records(df)
     event_records = sort_records_by_relevance(event_records, user_profile)
-    brief = build_industry_brief(df, cluster_records, industry, user_profile)
+    brief = build_industry_brief(df, cluster_records, industry, user_profile, lang)
     convergences = correlator.detect_convergences(event_records)
     return {
         "brief": brief,

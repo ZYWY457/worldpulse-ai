@@ -510,13 +510,15 @@ select:disabled {
 }
 
 .insight-rail {
-  min-height: 620px;
+  min-height: 0;
 }
 
 .side-panel {
   display: flex;
   flex: 1 1 auto;
-  min-height: 620px;
+  height: clamp(420px, 60vh, 660px);
+  min-height: 420px;
+  max-height: 660px;
   flex-direction: column;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -582,6 +584,7 @@ select:disabled {
   min-height: 0;
   flex: 1;
   overflow: auto;
+  overscroll-behavior: contain;
   padding: 12px;
 }
 
@@ -1427,6 +1430,12 @@ select:disabled {
   .map-main-column,
   .insight-rail {
     min-height: 0;
+  }
+
+  .side-panel {
+    height: 520px;
+    min-height: 0;
+    max-height: 520px;
   }
 
   .map-panel {
